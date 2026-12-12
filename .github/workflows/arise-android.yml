@@ -43,6 +43,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - uses: android-actions/setup-android@v3
       - name: Generate launcher icon from supplied artwork
         run: |
           python3 - <<'PY'
