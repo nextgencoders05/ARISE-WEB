@@ -38,7 +38,7 @@ form.onsubmit=async e=>{e.preventDefault();const button=form.querySelector('butt
 $('next').onclick=()=>{if(enquiry.reportValidity()){if(stage===1&&enquiry.elements.file.files[0]?.size>3145728){notice('Attachment must be under 3 MB.');return;}notice();setStage(stage+1);}};
 $('previous').onclick=()=>{if(stage>0)setStage(stage-1);};
 enquiry.elements.topicState.onchange=()=>{enquiry.elements.topic.required=enquiry.elements.topicState.value==='Have a topic';};
-enquiry.onsubmit=async e=>{e.preventDefault();if(stage!==3||submitting)return;submitting=true;$('submit').disabled=true;notice('Submitting your enquiry…');try{steps.forEach(s=>s.disabled=false);const data=new FormData(enquiry);steps.forEach((s,i)=>s.disabled=i!==stage);data.set('key',retry);data.set('source','Student portal');const session=checked(await db.auth.getSession()).session;if(!session)throw new Error('Please sign in again.');const response=await fetch(cfg.url+'/functions/v1/arise-intake',{method:'POST',headers:{apikey:cfg.key,Authorization:'Bearer '+session.access_token},body:data});const result=await response.json();if(!response.ok||!result.id)throw new Error(result.error||'Enquiry could not be saved. Please retry.');reference={id:result.id,topic:data.get('topic'),name:data.get('name'),college:data.get('college'),department:data.get('department')};$('reference').textContent='Reference: '+result.id;enquiry.reset();draftStarted=false;retry=crypto.randomUUID();show('dashboard');notice();$('success').showModal();}catch(err){notice(err.message);}finally{submitting=false;$('submit').disabled=false;}};
+enquiry.onsubmit=async e=>{e.preventDefault();if(stage!==3||submitting)return;submitting=true;$('submit').disabled=true;notice('Submitting your enquiry…');try{steps.forEach(s=>s.disabled=false);const data=new FormData(enquiry);steps.forEach((s,i)=>s.disabled=i!==stage);data.set('key',retry);data.set('source','Student portal');const session=checked(await db.auth.getSession()).session;if(!session)throw new Error('Please sign in again.');const response=await fetch(cfg.url+'/functions/v1/arise-intake',{method:'POST',headers:{apikey:cfg.key,Authorization:'Bearer '+session.access_token},body:data});const result=await response.json();if(!response.ok||!result.id)throw new Error(result.error||'Enquiry could not be saved. Please retry.');reference={id:result.id,topic:data.get('topic'),name:data.get('name'),college:data.get('college'),department:data.get('department')};$('reference').textContent='Reference: '+result.id;enquiry.reset();enquiry.elements.topic.required=true;draftStarted=false;retry=crypto.randomUUID();show('dashboard');notice();$('success').showModal();}catch(err){notice(err.message);}finally{submitting=false;$('submit').disabled=false;}};
 function openContact(ref=null){const r=ref||reference;closeDialogs();$('contact-email').textContent=email;const subject=r?'Urgent Project Enquiry – '+r.id:'ARISE Project Support';const body=['Hello ARISE Team,','',r?'I have submitted a project enquiry and would like to discuss my requirements immediately.':'I would like assistance with my project.','','Student Name: '+(r?.name||profile?.name||''),'College: '+(r?.college||profile?.college||''),'Department: '+(r?.department||profile?.department||''),'Project Title: '+(r?.topic||''),'Enquiry Reference ID: '+(r?.id||''),'','Please contact me regarding my project requirements.','','Thank you.'].join('\n');$('mail').href='mailto:'+email+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);$('contact').showModal();}
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{if(submitting)return;notice();show(b.dataset.go);});
 document.querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>openContact(b.closest('#success')?reference:null));
@@ -55,5 +55,18 @@ if(callbackCode&&!androidApp){
   button.href='arise-project://auth/callback?code='+encodeURIComponent(callbackCode);
   $('signin').append(button);
 }else{
-  init().catch(e=>{notice(e.message||'Unable to connect. Refresh to retry.');if(!user)show('signin');});
+  init().catch(e=>{
+    console.error('ARISE portal startup failed:',e.message);
+    views.forEach(v=>$(v).hidden=true);
+    $('portal-nav').hidden=true;
+    $('logout').hidden=!user;
+    const panel=text('section','','panel');
+    panel.setAttribute('role','alert');
+    panel.append(text('h2','Unable to load your account'),text('p','Your information is safe. Please retry loading the portal. If the problem continues, contact ARISE support.'));
+    const retryButton=text('button','Retry loading ↗');retryButton.onclick=()=>location.reload();
+    const actions=text('div','','stack');actions.append(retryButton);
+    const support=text('a','Contact ARISE support','btn');support.href='mailto:'+email;actions.append(support);
+    if(user){const out=text('button','Sign out','ghost');out.onclick=()=> $('logout').click();actions.append(out);}
+    panel.append(actions);$('notice').after(panel);notice('');
+  });
 }
