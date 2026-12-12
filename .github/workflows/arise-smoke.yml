@@ -1,0 +1,98 @@
+name: ARISE live website and Android smoke tests
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/arise-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm GitHub Pages serves the updated files
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE=https://nextgencoders05.github.io/ARISE-WEB/
+          for f in index.html student.html portal.js portal.css auth.js style.css; do
+            matched=0
+            for attempt in {1..8}; do
+              if curl --fail --silent --show-error --location --max-time 15 "$BASE$f?smoke=$GITHUB_SHA" -o /tmp/arise-page && cmp -s "$f" /tmp/arise-page; then matched=1; break; fi
+              sleep 6
+            done
+            test "$matched" = 1 || { echo "Published file did not match: $f"; exit 1; }
+            echo "Published file verified: $f"
+          done
+      - name: Check production Supabase public auth configuration
+        shell: bash
+        run: |
+          node - <<'JS'
+          const vm=require('node:vm'),fs=require('node:fs');
+          const ctx={window:{}};vm.runInNewContext(fs.readFileSync('config.js','utf8'),ctx);
+          const cfg=ctx.window.ARISE;
+          if(cfg.url!=='https://fzlyxouegneomurblgmw.supabase.co')throw Error('Wrong backend');
+          fetch(cfg.url+'/auth/v1/settings',{headers:{apikey:cfg.key}}).then(async r=>{
+            if(!r.ok)throw Error('Auth settings HTTP '+r.status);
+            const data=await r.json();if(data.external?.google!==true)throw Error('Google auth provider disabled');
+            console.log('Existing Supabase backend responds; Google provider enabled');
+          }).catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
+      - name: Render unauthenticated portal on desktop and mobile
+        shell: bash
+        run: |
+          CHROME="$(command -v google-chrome || command -v chromium || command -v google-chrome-stable)"
+          for viewport in 1366,768 390,844; do
+            "$CHROME" --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --window-size="$viewport" --virtual-time-budget=12000 --dump-dom https://nextgencoders05.github.io/ARISE-WEB/student.html > /tmp/arise-dom
+            python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          class P(HTMLParser):
+              visible=False
+              def handle_starttag(self,t,a):
+                  a=dict(a)
+                  if a.get('id')=='signin' and 'hidden' not in a:self.visible=True
+          p=P();p.feed(Path('/tmp/arise-dom').read_text())
+          assert p.visible,'Sign-in screen did not render'
+          print('Rendered sign-in screen verified')
+          PY
+          done
+  android-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ARISE-Android-APK
+          run-id: 49026053896
+          github-token: ${{ github.token }}
+      - name: Enable emulator virtualization
+        run: |
+          test -e /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-arise-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install and launch APK on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install ARISE-1.0.0-preview.apk
+            adb shell am start -W -n app.arise.projectsupport/.MainActivity
+            sleep 3
+            adb shell pidof app.arise.projectsupport
+            adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' | grep app.arise.projectsupport
+            echo "Install and native activity launch passed"
