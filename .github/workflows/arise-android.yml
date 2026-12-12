@@ -1,0 +1,72 @@
+name: Verify website and build Android APK
+on:
+  push:
+    branches: [premium-student-update, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate JavaScript and required page elements
+        run: |
+          for f in portal.js auth.js staff.js profile-intake.js student.js; do node --input-type=module --check < "$f"; done
+          node --check landing.js
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          class Page(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if 'id' in a:self.ids.append(a['id'])
+          p=Page();p.feed(Path('student.html').read_text())
+          assert len(p.ids)==len(set(p.ids)), 'Duplicate HTML IDs'
+          required='signin profile dashboard enquiry projects support notice portal-nav profile-form enquiry-form success contact reference photo avatar progress submit google logout history review next previous'.split()
+          assert set(required)<=set(p.ids), 'Missing portal elements'
+          for f in ['portal.js','portal.css','arise-logo.svg','config.js','landing.js']:
+              assert Path(f).is_file(), f
+          print('Portal static checks passed')
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Generate launcher icon from supplied artwork
+        run: |
+          python3 - <<'PY'
+          import base64, re
+          from pathlib import Path
+          svg=Path('arise-logo.svg').read_text()
+          data=re.search(r'data:image/webp;base64,([^"]+)',svg).group(1)
+          target=Path('android/app/src/main/res/drawable-nodpi/arise_icon.webp')
+          target.parent.mkdir(parents=True,exist_ok=True)
+          target.write_bytes(base64.b64decode(data,validate=True))
+          assert target.read_bytes()[:4]==b'RIFF'
+          PY
+      - name: Build Android preview
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          gradle -p android --no-daemon :app:assembleDebug
+      - name: Verify signed APK and alignment
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
+          cp "$APK" ARISE-1.0.0-preview.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ARISE-Android-APK
+          path: ARISE-1.0.0-preview.apk
+          if-no-files-found: error
