@@ -41,25 +41,32 @@ jobs:
             console.log('Existing Supabase backend responds; Google provider enabled');
           }).catch(e=>{console.error(e.message);process.exitCode=1});
           JS
-      - name: Render unauthenticated portal on desktop and mobile
+      - name: Render sign-in on desktop and mobile using real browser waits
         shell: bash
         run: |
-          CHROME="$(command -v google-chrome || command -v chromium || command -v google-chrome-stable)"
-          for viewport in 1366,768 390,844; do
-            "$CHROME" --headless --no-sandbox --disable-dev-shm-usage --disable-gpu --window-size="$viewport" --virtual-time-budget=12000 --dump-dom https://nextgencoders05.github.io/ARISE-WEB/student.html > /tmp/arise-dom
-            python3 - <<'PY'
-          from html.parser import HTMLParser
-          from pathlib import Path
-          class P(HTMLParser):
-              visible=False
-              def handle_starttag(self,t,a):
-                  a=dict(a)
-                  if a.get('id')=='signin' and 'hidden' not in a:self.visible=True
-          p=P();p.feed(Path('/tmp/arise-dom').read_text())
-          assert p.visible,'Sign-in screen did not render'
-          print('Rendered sign-in screen verified')
-          PY
-          done
+          npm install --prefix "$RUNNER_TEMP/arise-test" --no-save --package-lock=false --ignore-scripts playwright@1.51.1
+          export NODE_PATH="$RUNNER_TEMP/arise-test/node_modules"
+          export CHROME="$(command -v google-chrome || command -v chromium || command -v google-chrome-stable)"
+          node - <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch({executablePath:process.env.CHROME,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+            try{
+              for(const viewport of [{width:1366,height:768},{width:390,height:844}]){
+                const page=await browser.newPage({viewport});
+                page.on('pageerror',e=>console.error('Page error:',e.message));
+                page.on('requestfailed',r=>console.error('Request failed:',new URL(r.url()).origin,r.failure()?.errorText));
+                await page.goto('https://nextgencoders05.github.io/ARISE-WEB/student.html',{waitUntil:'domcontentloaded',timeout:45000});
+                try{await page.locator('#signin:not([hidden])').waitFor({state:'visible',timeout:45000});}
+                catch(e){console.error('Portal notice:',await page.locator('#notice').textContent().catch(()=>''));throw e;}
+                const ready=await page.locator('#google').isVisible();
+                if(!ready)throw Error('Google button not visible');
+                console.log('Rendered sign-in screen:',viewport.width,viewport.height);
+                await page.close();
+              }
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e.message);process.exitCode=1});
+          JS
   android-install:
     runs-on: ubuntu-latest
     timeout-minutes: 12
