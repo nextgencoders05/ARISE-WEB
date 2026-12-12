@@ -1,0 +1,22 @@
+const defaults=[['Mentoring','Topic selection, feasibility and project roadmap.'],['Build Support','Architecture guidance, debugging and code review.'],['Demo & Review','Prototype feedback, documentation review and viva practice.']].map(([name,description])=>({name,description}));
+const cfg=window.ARISE, form=document.querySelector('#intake'), one=form.querySelector('#one'),two=form.querySelector('#two'),msg=document.querySelector('#message');
+const el=(tag,txt)=>Object.assign(document.createElement(tag),{textContent:txt||''});
+let retryId=crypto.randomUUID();
+function cards(list){document.querySelector('#cards').replaceChildren(...list.map((s,i)=>{const a=el('article'),link=el('a',s.price==null?'Request a Quote ↗':'From ₹'+Number(s.price).toLocaleString('en-IN')+' ↗');link.href='#quote';link.onclick=()=>{form.elements.service.value=s.name};a.append(el('label',['↗','⌘','◎'][i]),el('h3',s.name),el('p',s.description),link);return a}))}
+function field(box,name,title,type='text',required=true,opts=[]){const l=el('label',title),x=el(opts.length?'select':type==='textarea'?'textarea':'input');if(opts.length)opts.forEach(v=>x.add(new Option(v,v)));else if(x.tagName==='INPUT')x.type=type;x.name=name;x.required=required;l.append(x);box.append(l);return x}
+for(const [k,t] of [['name','Your name'],['college','College'],['department','Department']])field(one,k,t);
+const contact=field(one,'contact','Phone number for a callback','tel');contact.autocomplete='tel';contact.pattern='[+]?[0-9 ]{8,18}';contact.placeholder='e.g. +91 98765 43210';
+const next=el('button','Continue →');next.type='button';one.append(next);
+const topicState=field(two,'topicState','Topic status','',true,['Have a topic','Need topic ideas']),topic=field(two,'topic','Project topic');topicState.onchange=()=>{topic.required=topicState.value==='Have a topic';topic.parentNode.hidden=!topic.required};
+for(const [k,t,req] of [['brief','College question or project brief',true],['features','Required features',false],['tech','College-mandated technology',false],['progress','Current progress',false]])field(two,k,t,'textarea',req);
+field(two,'size','Team size','number').min=1;field(two,'deadline','Deadline','date');field(two,'budget','Estimated budget (₹)','number',false).min=0;const service=field(two,'service','Support needed','',true,defaults.map(s=>s.name));field(two,'drive','Google Drive brief link (optional)','url',false);
+field(two,'file','Private PDF or image (up to 3 MB)','file',false).accept='application/pdf,image/jpeg,image/png';field(two,'consent','Arise may contact me about this enquiry.','checkbox');
+const back=el('button','Back'),send=el('button','Submit enquiry ↗');back.type='button';two.append(back,send);
+function step(second){one.hidden=one.disabled=second;two.hidden=two.disabled=!second;(second?two:one).querySelector('input,select').focus()}
+two.disabled=true;next.onclick=()=>{if(form.reportValidity())step(true)};back.onclick=()=>step(false);
+cards(defaults);
+if(cfg.url)fetch(cfg.url+'/rest/v1/packages?select=*&order=id',{headers:{apikey:cfg.key}}).then(r=>r.json()).then(rows=>{if(Array.isArray(rows)&&rows.length){cards(rows);service.replaceChildren(...rows.map(r=>new Option(r.name,r.name)))}}).catch(()=>{});
+form.onsubmit=async e=>{e.preventDefault();if(one.hidden===false){next.click();return}if(!cfg.url){msg.textContent='Enquiries will open when Arise finishes account setup.';return}send.disabled=true;one.disabled=false;const data=new FormData(form);one.disabled=true;data.set('source',new URLSearchParams(location.search).get('utm_source')||document.referrer.split('/')[2]||'Direct');data.set('key',retryId);try{const r=await fetch(cfg.url+'/functions/v1/arise-intake',{method:'POST',headers:{apikey:cfg.key,...(window.ariseToken?{Authorization:'Bearer '+window.ariseToken}:{})},body:data});const j=await r.json();if(!r.ok)throw Error(j.error||'Please retry.');two.hidden=true;msg.textContent='Enquiry received · '+j.id;msg.append(' · Arise can call you on the number you provided.');}catch(err){msg.textContent=err.message}finally{send.disabled=false}};
+document.querySelector('#share').onclick=async()=>{const url=location.origin+location.pathname;try{if(navigator.share)await navigator.share({title:document.title,url});else{await navigator.clipboard.writeText(url);document.querySelector('#share').textContent='Link copied'}}catch{}};
+
+if(cfg.email){const link=el('a','Email Arise · '+cfg.email);link.href='mailto:'+cfg.email;document.querySelector('#quote h2').after(link)}
