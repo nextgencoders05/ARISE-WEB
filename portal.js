@@ -1,4 +1,4 @@
-import {client, googleSignIn} from './auth.js';
+import {client, googleSignIn, androidApp} from './auth.js';
 const $=id=>document.getElementById(id);
 const cfg=window.ARISE;
 const views=['signin','profile','dashboard','enquiry','projects','support'];
@@ -48,4 +48,12 @@ $('logout').onclick=async()=>{try{checked(await db.auth.signOut());location.repl
 $('google').onclick=async()=>{try{$('google').disabled=true;await googleSignIn(db,'student.html');}catch(e){notice(e.message);$('google').disabled=false;}};
 window.addEventListener('popstate',()=>show(location.hash.slice(1),{push:false}));
 async function init(){const raw=new URLSearchParams(location.hash.slice(1));const query=new URLSearchParams(location.search);const oauthError=raw.get('error_description')||query.get('error_description');db=await client();await db.auth.getSession();const result=await db.auth.getUser();user=result.data?.user||null;if(!user){show('signin');notice(oauthError||'Sign in to get started.');return;}await loadProfile();const packages=checked(await db.from('packages').select('name').order('id'));enquiry.elements.service.replaceChildren(...packages.map(p=>new Option(p.name,p.name)));if(!packages.length)notice('Services are currently unavailable.');else notice();const requested=location.hash.slice(1);show(complete()?(views.includes(requested)&&requested!=='signin'?requested:'dashboard'):'profile');}
-init().catch(e=>{notice(e.message||'Unable to connect. Refresh to retry.');if(!user)show('signin');});
+const callbackCode=new URLSearchParams(location.search).get('code');
+if(callbackCode&&!androidApp){
+  $('signin').hidden=false;$('google').hidden=true;notice('Google sign-in is ready. Return to the ARISE Android app to finish signing in.');
+  const button=text('a','Return to ARISE app ↗','btn');
+  button.href='arise-project://auth/callback?code='+encodeURIComponent(callbackCode);
+  $('signin').append(button);
+}else{
+  init().catch(e=>{notice(e.message||'Unable to connect. Refresh to retry.');if(!user)show('signin');});
+}
