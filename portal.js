@@ -5,7 +5,7 @@ const views=['signin','profile','dashboard','enquiry','projects','support'];
 const form=$('profile-form'), enquiry=$('enquiry-form');
 const steps=[...enquiry.querySelectorAll('fieldset')];
 const email=cfg.email||'arisemarketingagencyofficial@gmail.com';
-const fallback='logo.webp';
+const fallback='arise-logo.svg';
 let db,user,profile,records=[],stage=0,photoBlob=null,removePhoto=false,previewUrl=null,reference=null,submitting=false,draftStarted=false,retry=crypto.randomUUID();
 function notice(s=''){ $('notice').textContent=s; }
 function checked(r){if(r.error)throw new Error(r.error.message);return r.data;}
