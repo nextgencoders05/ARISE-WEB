@@ -2,7 +2,7 @@ name: ARISE live website and Android smoke tests
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/arise-smoke.yml']
+    paths: ['.github/workflows/arise-smoke.yml', 'portal.js', 'student.html', 'supabase/migrations/**']
   workflow_dispatch:
 permissions:
   contents: read
